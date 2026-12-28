@@ -75,6 +75,18 @@ class QuizController(
         return view()
     }
 
+    /**
+     * Upgrades the offline note with an asynchronous model reply when one is configured. Call from a
+     * lifecycle scope; cancellation propagates. On failure the offline note is left in place.
+     */
+    suspend fun refreshTutor(asyncTutor: AsyncTutor?): QuizView {
+        val report = lastReport
+        if (asyncTutor != null && report != null && (phase == Phase.REVIEW || phase == Phase.REMEDIATION)) {
+            lastTutor = tutorForAsync(report, asyncTutor)
+        }
+        return view()
+    }
+
     /** Applies one controller action and returns the new view. Invalid actions are ignored. */
     fun handle(action: InputAction): QuizView {
         when (phase) {

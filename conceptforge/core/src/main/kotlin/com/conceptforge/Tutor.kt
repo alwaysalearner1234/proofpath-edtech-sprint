@@ -35,19 +35,24 @@ object Tutor {
     }
 }
 
-/** Optional AI hook. No implementation ships; an adapter must return the source ID it used. */
-fun interface ExplanationModel { fun explain(prompt: String, source: Source): Pair<String, String>? }
-
-/** Ties the note to the learner's own answers. A model reply is kept only if it cites the supplied source. */
-fun tutorFor(report: Report, model: ExplanationModel? = null): TutorReply {
+/** Offline note tied to the learner's own answers. Deterministic; no network. */
+fun tutorFor(report: Report): TutorReply {
     val wrong = report.evidence.filter { it.indicates == report.misconception }
     if (wrong.isEmpty()) return TutorReply.Abstain("No answer shows this gap.")
     val s = SOURCES.find { it.concept == report.misconception } ?: return TutorReply.Abstain("No validated source.")
     val why = wrong.joinToString(" ") { e ->
         "On ${e.questionId}: " + QUESTIONS.first { it.id == e.questionId }.options.first { it.id == e.optionId }.why + "."
     }
-    val offline = "$why ${s.note}"
-    val reply = model?.let { runCatching { it.explain(offline, s) }.getOrNull() }
-    val text = if (reply != null && reply.second == s.id && reply.first.isNotBlank()) "AI-generated: " + reply.first else offline
-    return TutorReply.Grounded(text, s.id, s.url)
+    return TutorReply.Grounded("$why ${s.note}", s.id, s.url)
+}
+
+/**
+ * Asynchronous model path. Keeps the deterministic offline note unless the model returns a reply
+ * that cites the supplied source. Cancellation propagates; timeouts become the offline note.
+ */
+suspend fun tutorForAsync(report: Report, tutor: AsyncTutor?): TutorReply {
+    val offline = tutorFor(report)
+    if (tutor == null || offline !is TutorReply.Grounded) return offline
+    val reply = tutor.explain(offline.text, Tutor.source(offline.sourceId))
+    return if (reply is TutorReply.Grounded) reply else offline
 }

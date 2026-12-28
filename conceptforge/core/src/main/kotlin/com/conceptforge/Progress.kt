@@ -3,8 +3,6 @@ package com.conceptforge
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.nio.file.Files
-import java.nio.file.Path
 
 @Serializable
 data class SavedAnswer(val questionId: String, val misconception: String, val optionId: String)
@@ -31,22 +29,19 @@ data class ProgressState(
     companion object { const val CURRENT_VERSION = 1 }
 }
 
-/** Saves and restores [Diagnostics] state as JSON. Pure file I/O; no Android or PICO dependency. */
+/** Serializes [Diagnostics] state to JSON and delegates storage to a [ProgressStorage]. */
 object ProgressStore {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
 
     fun encode(state: ProgressState): String = json.encodeToString(state)
     fun decode(text: String): ProgressState = json.decodeFromString(text)
 
-    fun save(state: ProgressState, path: Path) {
-        path.toAbsolutePath().parent?.let { Files.createDirectories(it) }
-        Files.writeString(path, encode(state))
+    fun save(diagnostics: Diagnostics, storage: ProgressStorage) =
+        storage.write(encode(diagnostics.snapshot()))
+
+    /** Returns null when nothing has been saved yet. Throws on corrupt or unsupported data. */
+    fun loadInto(storage: ProgressStorage, clock: () -> Long = System::currentTimeMillis): Diagnostics? {
+        val text = storage.read() ?: return null
+        return Diagnostics.restore(decode(text), clock)
     }
-
-    fun load(path: Path): ProgressState = decode(Files.readString(path))
-
-    fun save(diagnostics: Diagnostics, path: Path) = save(diagnostics.snapshot(), path)
-
-    fun loadInto(path: Path, clock: () -> Long = System::currentTimeMillis): Diagnostics =
-        Diagnostics.restore(load(path), clock)
 }

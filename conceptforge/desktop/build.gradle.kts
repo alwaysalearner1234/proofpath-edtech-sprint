@@ -1,6 +1,8 @@
 plugins { kotlin("jvm"); application }
 dependencies {
     implementation(project(":core"))
+    implementation(project(":platform-jvm"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     testImplementation(kotlin("test"))
 }
 kotlin { jvmToolchain(17) }

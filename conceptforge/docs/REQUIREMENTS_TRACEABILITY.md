@@ -22,14 +22,16 @@ Evidence names the test class/method or the command whose output is in `evidence
 | F7 | Regression visualization data | VERIFIED | `Visualization.kt`; `VisualizationTest.regressionLineEndpoints`, `desktop/RenderTest.scatterChartDrawsPixels` |
 | F8 | Gradient descent visualization data | VERIFIED | `Visualization.kt`; `VisualizationTest.descentPathMirrorsRun`, `desktop/RenderTest.lossChartDrawsPixels` |
 | F9 | Visualizations rendered in a running app | VERIFIED (JVM) | Swing `ChartsPanel`; screenshot `docs/screenshots/app.png` captured under Xvfb |
-| F10 | Grounded tutor (curated source notes) | VERIFIED | `Tutor.kt`; `CoreTest.tutor`, `CoreTest.modelReplyMustCiteSuppliedSource` |
-| F11 | Source-ID validation | VERIFIED | `TutorHttp.kt`; `AiTutorTest.acceptsReplyThatCitesSource`, `rejectsReplyWithWrongCitation` |
+| F10 | Grounded tutor (curated source notes) | VERIFIED | `Tutor.kt`; `CoreTest.tutor`, `CoreTest.offlineTutorTiesEvidenceToItsSource` |
+| F11 | Source-ID validation | VERIFIED | `ProxyTutor.kt`; `AiTutorTest.acceptsReplyThatCitesSource`, `rejectsReplyWithWrongCitation` |
 | F12 | Abstention when no source matches | VERIFIED | `CoreTest.tutor` (`history` → `Abstain`), `AiTutorTest.rejectsErrorAndMalformedResponses` |
-| F13 | AI model integration (real adapter) | VERIFIED (logic) / BLOCKED (live) | `TutorHttp.kt`; `AiTutorTest` covers request shape, citation check, error handling. Live calls need `CONCEPTFORGE_TUTOR_*` credentials |
-| F14 | Progress saving and resume | VERIFIED | `Progress.kt`; `ProgressTest.snapshotRoundTripsThroughJson`, `savedFileCanBeLoadedBack` |
+| F13 | AI model integration (real adapter) | VERIFIED (logic) / BLOCKED (live) | `ProxyTutor.kt`; `AiTutorTest` covers request shape, citation check, timeout, cancellation, fallback and no-key config. Live calls need a deployed proxy (`CONCEPTFORGE_TUTOR_PROXY_URL`) |
+| F14 | Progress saving and resume | VERIFIED | `Progress.kt`, `ProgressStorage.kt`; `ProgressTest.snapshotRoundTripsThroughJson`, `savedStateRoundTripsThroughStorage`, `platform-jvm` `JvmFileStorageTest` |
 | F15 | Controller / input interaction model | VERIFIED (abstract) | `Interaction.kt` `QuizController` + `InputAction`; `InteractionTest.*` |
 | F16 | Keyboard/pointer driving the same controller | VERIFIED (JVM) | `desktop/Main.kt` key bindings; screenshot |
 | F17 | PICO spatial UI (3-D) | BLOCKED (external) | Needs PICO Spatial SDK + emulator/headset; plan in `pico-app/README.md` |
+| F18 | Android-safe core (no JVM I/O, async tutor, storage adapter) | VERIFIED (JVM) | `Transport.kt`, `ProxyTutor.kt`, `ProgressStorage.kt`; `AiTutorTest`, `ProgressTest`, `platform-jvm` tests |
+| F19 | No embedded provider key / proxy + offline fallback | VERIFIED (logic) | `ProxyConfig` has no provider key; `AiTutorTest.providerKeyIsNeverReadFromClientConfig`; source scan clean |
 | F18 | PICO controller/gaze input | BLOCKED (external) | Same; core `InputAction` mapping documented in `pico-app/README.md` |
 
 ## Engineering requirements
@@ -39,7 +41,7 @@ Evidence names the test class/method or the command whose output is in `evidence
 | E1 | Kotlin compiles | VERIFIED | `./gradlew build` → BUILD SUCCESSFUL (JDK 17, Kotlin 2.0.21) |
 | E2 | Gradle wrapper included | VERIFIED | `gradlew`, `gradlew.bat`, `gradle/wrapper/*` present |
 | E3 | Unit tests written and executed | VERIFIED | 33 core + 3 desktop tests, 0 failures; `docs/TEST_REPORT.md` |
-| E4 | Integration tests | VERIFIED | `InteractionTest` full flow, `ProgressTest.savedFileCanBeLoadedBack`, `AiTutorTest` adapter end-to-end |
+| E4 | Integration tests | VERIFIED | `InteractionTest` full flow, `ProgressTest.savedStateRoundTripsThroughStorage`, `AiTutorTest` adapter end-to-end |
 | E5 | Coverage measured | VERIFIED | JaCoCo: 87.1% line, 83.7% instruction, 64.5% branch on `core` |
 | E6 | Application build artifact | VERIFIED | `core` and `desktop` distributions (`.zip`/`.tar`) built |
 | E7 | Runnable application | VERIFIED (JVM) | Swing app launched under Xvfb; screenshot captured |

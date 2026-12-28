@@ -10,12 +10,13 @@ reassesses — with a grounded tutor and live visualizations.
 
 | Area | State |
 |---|---|
-| `core` learning engine | **Built, compiled, 33 tests passing, 87% line coverage** |
+| `core` learning engine | **Built, compiled, 39 tests passing, 88.2% line coverage** |
+| `platform-jvm` JVM adapters | **Built, 2 tests passing** (`JavaHttpTransport`, `JvmFileStorage`) |
 | `desktop` reference app (JVM/Swing) | **Built, 3 render tests passing, launched under Xvfb for the screenshot** |
 | Gradle wrapper + CI | **Included; CI runs `./gradlew build`** |
 | PICO spatial front-end | **Not built** — needs the PICO Spatial SDK, PICO Emulator / OS 6 headset, Android Studio. Plan in [pico-app/README.md](pico-app/README.md) |
-| AI tutor | **Implemented and tested** against a fake HTTP transport; live calls need an API key |
-| Progress saving | **Implemented and tested** (versioned JSON) |
+| AI tutor | **Implemented and tested** as an async proxy client with an offline fallback; a live call needs a deployed proxy, with no key in the app |
+| Progress saving | **Implemented and tested** via a `ProgressStorage` adapter (JVM file adapter + Android-ready interface) |
 
 Everything under `core` and `desktop` was actually compiled and executed in this repository; the
 numbers above come from the runs recorded in [evidence/execution_log.md](evidence/execution_log.md).
@@ -42,12 +43,15 @@ not an unfinished idea.
 core/      pure Kotlin learning engine (no UI), fully tested
   Diagnostic.kt      questions, evidence rules, statuses, snapshot/restore
   GradientDescent.kt 1-D gradient descent + linear regression training
-  Tutor.kt           curated sources, abstention, grounded note builder
-  TutorHttp.kt       OpenAI-compatible adapter with source-ID validation
-  Progress.kt        versioned JSON persistence
+  Tutor.kt           curated sources, abstention, offline + async note builder
+  Transport.kt       platform HTTP interface (no sockets in core)
+  ProxyTutor.kt      async proxy client, source-ID validation, timeout + fallback
+  ProgressStorage.kt platform storage interface
+  Progress.kt        versioned JSON serialization
   Visualization.kt   chart data (scatter, line, loss curve, path)
   Interaction.kt     QuizController input/state machine
   Demo.kt            console demo
+platform-jvm/ JVM adapters (JavaHttpTransport, JvmFileStorage) for desktop/tests
 desktop/   runnable Swing reference app (charts, controller-style keys, save/load)
 pico-app/  integration plan for the PICO OS 6 spatial front-end (not built here)
 docs/      audit, traceability, feasibility, build and test reports
@@ -58,7 +62,7 @@ docs/      audit, traceability, feasibility, build and test reports
 Requires JDK 17. The Gradle wrapper is included, so no global Gradle is needed.
 
 ```bash
-./gradlew build                 # compiles both modules, runs all 36 tests, builds jars
+./gradlew build                 # compiles all modules, runs all 44 tests, builds jars
 ./gradlew :core:test            # core tests + coverage report
 ./gradlew :core:run             # console demo (interactive)
 ./gradlew :desktop:run          # Swing app (needs a display)
@@ -75,14 +79,17 @@ xvfb-run -a ./gradlew :desktop:screenshot
 
 ## Optional AI tutor
 
-Off by default. Set `CONCEPTFORGE_TUTOR_ENDPOINT`, `CONCEPTFORGE_TUTOR_API_KEY` and optionally
-`CONCEPTFORGE_TUTOR_MODEL` to enable the OpenAI-compatible adapter. Without them the app uses the
-curated offline notes. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Off by default. The client calls a backend proxy that holds the provider key, so no key ships in the
+app. Set `CONCEPTFORGE_TUTOR_PROXY_URL` (HTTPS, or localhost for development) and optionally
+`CONCEPTFORGE_TUTOR_MODEL` and `CONCEPTFORGE_TUTOR_APP_TOKEN` (proxy auth from secure storage).
+Without them the app uses the curated offline notes. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
+[docs/ANDROID_COMPATIBILITY.md](docs/ANDROID_COMPATIBILITY.md).
 
 ## Documentation
 
 - [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md) — requirement by requirement, with evidence
-- [Architecture](docs/ARCHITECTURE.md)
+- [Architecture](docs/ARCHITECTURE.md) and [Android compatibility](docs/ANDROID_COMPATIBILITY.md)
 - [Build report](docs/BUILD_REPORT.md) and [test report](docs/TEST_REPORT.md)
 - [PICO feasibility](docs/FEASIBILITY_REPORT.md) and [PICO setup](docs/PICO_SETUP.md)
 - [ProofPath audit](docs/PROOFPATH_CODE_AUDIT.md)

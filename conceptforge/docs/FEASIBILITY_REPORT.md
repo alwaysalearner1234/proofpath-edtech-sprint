@@ -15,6 +15,24 @@ Recommended path: start from the official **Spatial UI** sample, keep the quiz f
 Compose window, and add a `Canvas` for the two visualizations. That avoids the hardest spatial
 features (mesh, physics, ML) while still being a genuine spatial app.
 
+## Hardware diagnostic (this build machine, 2026-12-28)
+
+The prompt requires this gate on a capable local development machine. This container is not one:
+
+| Item | Measured value | Gate requirement | Verdict |
+|---|---|---|---|
+| OS / kernel | Debian 13, Linux 6.8.0-1055-gke x86_64 | Linux/macOS/Windows dev machine | Usable for JVM only |
+| CPU | AMD EPYC 9B14, 4 vCPU (2 cores x 2 threads) | x86_64 with virtualization | Partial |
+| RAM / swap | 15 GiB RAM, 0 B swap | 16 GiB+ recommended | Borderline |
+| Disk free | 60 GB on `/`, 24 GB on `/workspace` | ~40 GB for Studio + SDK + emulator | OK |
+| GPU | none (`lspci` absent, no `nvidia-smi`) | Host GPU for emulator | **Missing** |
+| Hardware virtualization | guest under KVM, `/dev/kvm` absent | `/dev/kvm` for the Android/PICO emulator | **Missing** |
+| Android Studio / SDK / adb / emulator / PICO SDK | none installed | required | **Missing** |
+
+Because `/dev/kvm`, a GPU, and the Android/PICO SDKs are absent, the PICO Emulator runtime gate
+(Phase 2) **cannot be executed here**. No APK was built, no emulator was launched, and no screenshot
+or SHA-256 is claimed. The gate must be run on a machine that meets the requirements above.
+
 ## Platform facts (from official sources)
 
 - **OS and device:** the PICO Spatial SDK targets **PICO OS 6**. Current hardware includes
@@ -47,7 +65,7 @@ features (mesh, physics, ML) while still being a genuine spatial app.
 | Progress | linear progress indicator + `TabBar` | Low |
 | Regression + loss charts | Compose `Canvas` fed by `Visualizations` | Medium (drawing, but no SDK APIs) |
 | Controller input | map to `InputAction` (MOVE_UP/DOWN, CONFIRM, NEXT) | Medium (button codes unverified) |
-| Persistence | `ProgressStore` JSON to `context.filesDir` | Low |
+| Persistence | `ProgressStorage` adapter writing JSON to `context.filesDir` | Low (interface already in core) |
 | AI tutor | HTTP from device; source-ID check unchanged | Medium (secrets, network policy) |
 
 The four `InputAction`s and `QuizController` are already implemented and tested in `:core`, so the

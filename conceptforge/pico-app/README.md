@@ -11,7 +11,7 @@ the "it was generated, so it must be done" mistake. Instead this file is a concr
 
 ## What already exists and is reused
 
-`:core` (JVM, 33 tests, 87% line coverage) exposes everything the spatial UI needs:
+`:core` (pure Kotlin, 39 tests, 88.2% line coverage) exposes everything the spatial UI needs:
 
 | Need | Core API |
 |---|---|
@@ -19,8 +19,8 @@ the "it was generated, so it must be done" mistake. Instead this file is a concr
 | Read the current question, options and selection | `QuizView.question`, `selectedIndex` |
 | Show feedback, remediation and grounded tutor text | `QuizView.message`, `remediation`, `tutor` |
 | Draw the regression line and gradient-descent path | `Visualizations`, `train`, `gradientDescent` |
-| Save and resume a session | `ProgressStore`, `Diagnostics.snapshot()` / `restore()` |
-| Optional AI tutor | `OpenAiCompatibleTutor`, `TutorConfig.fromEnv()` |
+| Save and resume a session | `ProgressStore` + `ProgressStorage`, `Diagnostics.snapshot()` / `restore()` |
+| Optional AI tutor | `GroundedTutor`, `ProxyConfig.fromEnv()`, `AsyncTutor` |
 
 The `:desktop` module is the runnable reference client for the same core; see
 `docs/screenshots/app.png`.
@@ -43,11 +43,10 @@ The `:desktop` module is the runnable reference client for the same core; see
 1. Install Android Studio and the PICO Spatial Plugin; create a **PICO Emulator** (Device Manager).
 2. Start from the official **Spatial UI** sample (clone it) so the manifest, Gradle plugin and
    `settings.gradle.kts` SDK configuration are known-good.
-3. Add `:core` to the sample. Because `:core` is a plain Kotlin/JVM library, either:
-   - publish it to `mavenLocal()` and depend on it, or
-   - copy `core/src/main/kotlin` into a Kotlin Android module (the code has no JVM-desktop imports
-     except `Progress.kt`'s `java.nio.file`, which the Android app replaces with a `Context`-based
-     store — see "Persistence" below).
+3. Add `:core` to the sample. `:core` is a plain Kotlin/JVM library with no `java.net` or
+   `java.nio.file` imports, so either publish it to `mavenLocal()` and depend on it, or copy
+   `core/src/main/kotlin` into a Kotlin Android module. Supply Android adapters for `TutorTransport`
+   (e.g. OkHttp) and `ProgressStorage` (`context.filesDir`) — see "Persistence" and "AI tutor".
 4. Replace the sample's home screen with the quiz flow below.
 5. Run on the emulator, then on a PICO OS 6 headset.
 
@@ -104,21 +103,40 @@ fun LossChart(run: Run, curve: List<LossSample>, modifier: Modifier = Modifier) 
 
 ## Persistence
 
-`ProgressStore` uses `java.nio.file`, which is fine on the JVM/desktop. On Android, write
-`ProgressStore.encode(diagnostics.snapshot())` to `context.filesDir/progress.json` and read it back
-with `Diagnostics.restore(ProgressStore.decode(text))`. The JSON schema is versioned
+`ProgressStore` serializes to JSON and delegates I/O to a `ProgressStorage`. On Android implement:
+
+```kotlin
+class AndroidFileStorage(private val context: Context) : ProgressStorage {
+    private val file = File(context.filesDir, "progress.json")
+    override fun read(): String? = file.takeIf { it.exists() }?.readText()
+    override fun write(text: String) { file.writeText(text) }
+}
+```
+
+Then `ProgressStore.save(diagnostics, storage)` and
+`ProgressStore.loadInto(storage)?.let { Diagnostics.restore(...) }`. The JSON schema is versioned
 (`ProgressState.CURRENT_VERSION`), so migrations are explicit.
 
-## AI tutor credentials
+## AI tutor (async proxy, no embedded key)
 
-The AI tutor is optional and off by default. Set:
+The tutor is optional and off by default. The client calls a backend proxy; the proxy holds the
+provider key. Configure the proxy URL (HTTPS, or localhost during development):
 
-- `CONCEPTFORGE_TUTOR_ENDPOINT` (OpenAI-compatible `/chat/completions` URL)
-- `CONCEPTFORGE_TUTOR_API_KEY`
+- `CONCEPTFORGE_TUTOR_PROXY_URL`
 - `CONCEPTFORGE_TUTOR_MODEL` (optional, default `gpt-4o-mini`)
+- `CONCEPTFORGE_TUTOR_APP_TOKEN` (optional proxy auth; from secure storage, never source)
 
-On device, inject these from the build/secret store, never hard-code them. A reply is used only if it
-cites the supplied source ID; otherwise the offline note is shown.
+On device, inject these from the build/secret store. The provider key never ships in the APK. Call the
+tutor from a lifecycle scope so cancellation is automatic:
+
+```kotlin
+lifecycleScope.launch {
+    val note = tutorForAsync(report, GroundedTutor(okHttpTransport, ProxyConfig.fromEnv()!!))
+    // update Compose state
+}
+```
+
+A reply is used only if it cites the supplied source ID; otherwise the offline note is shown.
 
 ## Acceptance checklist for the PICO build
 

@@ -1,20 +1,29 @@
 package com.conceptforge.desktop
 
+import com.conceptforge.AsyncTutor
 import com.conceptforge.Diagnostics
+import com.conceptforge.GroundedTutor
 import com.conceptforge.InputAction
-import com.conceptforge.OpenAiCompatibleTutor
 import com.conceptforge.Phase
+import com.conceptforge.ProgressStorage
 import com.conceptforge.ProgressStore
+import com.conceptforge.ProxyConfig
 import com.conceptforge.QuizController
 import com.conceptforge.Report
 import com.conceptforge.Status
-import com.conceptforge.TutorConfig
 import com.conceptforge.TutorReply
 import com.conceptforge.Visualizations
 import com.conceptforge.feedback
 import com.conceptforge.gradientDescent
+import com.conceptforge.platform.jvm.JavaHttpTransport
+import com.conceptforge.platform.jvm.JvmFileStorage
 import com.conceptforge.train
 import com.conceptforge.tutorFor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Dimension
@@ -26,7 +35,6 @@ import java.awt.GridLayout
 import java.awt.event.KeyEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
-import java.nio.file.Files
 import java.nio.file.Path
 import javax.swing.AbstractAction
 import javax.swing.BorderFactory
@@ -46,13 +54,18 @@ import javax.swing.SwingUtilities
 import javax.swing.border.EmptyBorder
 
 fun main() {
-    val model = TutorConfig.fromEnv()?.let { OpenAiCompatibleTutor(it) }
-    val tutor: (Report) -> TutorReply = { report -> tutorFor(report, model) }
-    SwingUtilities.invokeLater { ConceptForgeFrame(tutor).isVisible = true }
+    val asyncTutor: AsyncTutor? = ProxyConfig.fromEnv()?.let { GroundedTutor(JavaHttpTransport(), it) }
+    val tutor: (Report) -> TutorReply = { report -> tutorFor(report) }
+    SwingUtilities.invokeLater { ConceptForgeFrame(tutor, asyncTutor).isVisible = true }
 }
 
-class ConceptForgeFrame(private val tutor: (Report) -> TutorReply) : JFrame("ConceptForge") {
+class ConceptForgeFrame(
+    private val tutor: (Report) -> TutorReply,
+    private val asyncTutor: AsyncTutor? = null,
+) : JFrame("ConceptForge") {
     private val progressFile: Path = Path.of(System.getProperty("user.home"), ".conceptforge", "progress.json")
+    private val storage: ProgressStorage = JvmFileStorage(progressFile)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var controller = QuizController(Diagnostics(), tutor = tutor)
 
     private val titleLabel = JLabel()
@@ -73,6 +86,7 @@ class ConceptForgeFrame(private val tutor: (Report) -> TutorReply) : JFrame("Con
         addWindowListener(object : WindowAdapter() {
             override fun windowClosing(e: WindowEvent) {
                 saveProgress(announce = false)
+                scope.cancel()
                 dispose()
             }
         })
@@ -81,7 +95,7 @@ class ConceptForgeFrame(private val tutor: (Report) -> TutorReply) : JFrame("Con
         add(buildCentre(), BorderLayout.CENTER)
         add(buildFooter(), BorderLayout.SOUTH)
         installKeyBindings()
-        if (Files.exists(progressFile)) runCatching { loadProgress(announce = false) }
+        runCatching { ProgressStore.loadInto(storage) }.getOrNull()?.let { controller = QuizController(it, tutor = tutor) }
         refresh()
         pack()
         setSize(Dimension(1120, 680))
@@ -150,6 +164,17 @@ class ConceptForgeFrame(private val tutor: (Report) -> TutorReply) : JFrame("Con
             Phase.DONE -> restart()
         }
         refresh()
+        refreshTutorAsync()
+    }
+
+    private fun refreshTutorAsync() {
+        val tutorClient = asyncTutor ?: return
+        val phase = controller.view().phase
+        if (phase != Phase.REVIEW && phase != Phase.REMEDIATION) return
+        scope.launch {
+            runCatching { controller.refreshTutor(tutorClient) }
+            SwingUtilities.invokeLater { refresh() }
+        }
     }
 
     private fun restart() {
@@ -223,14 +248,22 @@ class ConceptForgeFrame(private val tutor: (Report) -> TutorReply) : JFrame("Con
     }
 
     private fun saveProgress(announce: Boolean) {
-        runCatching { ProgressStore.save(controller.diagnostics, progressFile) }
+        runCatching { ProgressStore.save(controller.diagnostics, storage) }
             .onSuccess { if (announce) statusLabel.text = "Saved to $progressFile" }
             .onFailure { if (announce) statusLabel.text = "Save failed: ${it.message}" }
     }
 
     private fun loadProgress(announce: Boolean) {
-        runCatching { ProgressStore.loadInto(progressFile) }
-            .onSuccess { controller = QuizController(it, tutor = tutor); if (announce) statusLabel.text = "Loaded $progressFile"; refresh() }
+        runCatching { ProgressStore.loadInto(storage) }
+            .onSuccess { loaded ->
+                if (loaded == null) {
+                    if (announce) statusLabel.text = "No saved progress at $progressFile"
+                } else {
+                    controller = QuizController(loaded, tutor = tutor)
+                    if (announce) statusLabel.text = "Loaded $progressFile"
+                    refresh()
+                }
+            }
             .onFailure { if (announce) statusLabel.text = "Load failed: ${it.message}" }
     }
 }

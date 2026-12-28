@@ -1,76 +1,101 @@
 # Test report
 
-Executed 2026-12-26 with `./gradlew build --no-daemon`. All tests pass.
+Executed 2026-12-28 with `./gradlew clean build --no-daemon` on the PR #2 branch. All tests pass.
 
 ## Totals
 
 | Module | Tests | Failures | Skipped |
 |---|---|---|---|
-| `core` | 33 | 0 | 0 |
+| `core` | 39 | 0 | 0 |
+| `platform-jvm` | 2 | 0 | 0 |
 | `desktop` | 3 | 0 | 0 |
-| **Total** | **36** | **0** | **0** |
+| **Total** | **44** | **0** | **0** |
 
-The previous ZIP contained 14 `@Test` methods in `CoreTest.kt` (the review note said 11; the file
-has 14), none of which had been run. All 14 now compile and pass, and 22 further tests were added.
+The original ZIP had 14 `@Test` methods, none executed. They now compile and pass, and the suite has
+grown to 44 tests across three modules.
 
 ## Breakdown
 
-### `core` — `CoreTest` (14, pre-existing)
+### `core` — `CoreTest` (14)
 
-Covers gradient descent outcomes, determinism, input rejection, regression maths, evidence rules,
-question-bank integrity, the tutor and abstention, full reassessment for every category, and the
-source-citation check for model replies.
+Gradient descent outcomes, determinism, input rejection, regression maths, evidence rules, question-bank
+integrity, the offline tutor and abstention, full reassessment for every category, and the evidence to
+source tie.
 
-### `core` — `ProgressTest` (4)
+### `core` — `ProgressTest` (5)
 
 - `snapshotRoundTripsThroughJson`
-- `savedFileCanBeLoadedBack` (writes and re-reads a real file)
+- `savedStateRoundTripsThroughStorage` (round-trips through an in-memory `ProgressStorage`)
+- `missingStorageLoadsAsNull`
 - `unsupportedVersionIsRejected`
 - `corruptedAnswerIsRejected`
 
+The JVM file adapter is covered separately in `platform-jvm`.
+
 ### `core` — `VisualizationTest` (6)
 
-Regression line endpoints, data pairing, loss-curve sampling, descent path vs run, pixel y-flip,
-and bounds handling for flat data.
+Regression line endpoints, data pairing, loss-curve sampling, descent path vs run, pixel y-flip, and
+bounds handling for flat data.
 
 ### `core` — `InteractionTest` (4)
 
 - `selectionWrapsAround`
-- `wrongAnswersLeadToRemediationThenRecovery` (full flow: diagnose → remediate → reassess → recovered → done)
+- `wrongAnswersLeadToRemediationThenRecovery` (diagnose, remediate, reassess, recovered, done)
 - `correctAnswersSkipRemediation`
 - `progressAdvancesAcrossCategories`
 
-### `core` — `AiTutorTest` (5)
+### `core` — `AiTutorTest` (10)
 
 - `acceptsReplyThatCitesSource`
 - `rejectsReplyWithWrongCitation`
 - `rejectsErrorAndMalformedResponses`
-- `sendsModelAndSourceInRequest` (checks URL, `Authorization` header, model and source ID in the body)
-- `configRequiresEndpointAndKey`
+- `sendsModelAndSourceInRequestWithoutProviderKey` (no `Authorization` header; model and source in body)
+- `sendsOnlyTheOptionalAppToken`
+- `proxyConfigRequiresSecureEndpoint` (HTTPS, or localhost HTTP only)
+- `providerKeyIsNeverReadFromClientConfig` (a `CONCEPTFORGE_TUTOR_API_KEY` is ignored)
+- `timeoutFallsBackToTheOfflineNote`
+- `offlinePathNeedsNoModel`
+- `cancellationPropagates`
 
-These use a fake `HttpTransport`, so no network or real credentials are needed.
+These use a fake `TutorTransport`, so no network or real credentials are needed.
+`timeoutFallsBackToTheOfflineNote` uses a 50 ms timeout against a 300 ms transport and asserts the
+deterministic offline note is returned.
+
+### `platform-jvm` (2)
+
+- `JvmFileStorageTest.writesAndReadsNestedFile` (real temp file)
+- `JavaHttpTransportTest.postsAndReturnsStatusAndBody` (real local `HttpServer` on `127.0.0.1`)
+
+These exercise the actual JVM adapters, not mocks.
 
 ### `desktop` — `RenderTest` (3)
 
-Renders the scatter chart and the loss chart into offscreen `BufferedImage`s and asserts visible
-pixels were drawn, plus an empty-data safety check. This exercises the actual Java2D drawing code
-without a display.
+Renders the scatter and loss charts into offscreen `BufferedImage`s and asserts visible pixels, plus an
+empty-data safety check.
 
-## Coverage (`core`, JaCoCo)
+## Coverage
+
+### `core` (JaCoCo)
 
 | Counter | Covered | Missed | Coverage |
 |---|---|---|---|
-| Line | 405 | 60 | **87.1%** |
-| Instruction | 4954 | 965 | 83.7% |
-| Branch | 312 | 172 | 64.5% |
+| Line | 426 | 57 | **88.2%** |
+| Instruction | - | - | **84.7%** |
+| Branch | 324 | 188 | **63.3%** |
 
-Report: `core/build/reports/jacoco/test/html/index.html`.
+### `platform-jvm` (JaCoCo)
+
+Line coverage **100%** (15/15); branch 75.0% (3/4).
+
+Reports: `core/build/reports/jacoco/test/html/index.html` and
+`platform-jvm/build/reports/jacoco/test/html/index.html`.
 
 ## Reproduce
 
 ```bash
-./gradlew build --no-daemon
-./gradlew :core:jacocoTestReport --no-daemon
+./gradlew clean build --no-daemon
+./gradlew :core:jacocoTestReport :platform-jvm:jacocoTestReport --no-daemon
 # raw results
 cat core/build/test-results/test/*.xml
+cat platform-jvm/build/test-results/test/*.xml
 ```

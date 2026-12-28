@@ -1,7 +1,15 @@
 package com.conceptforge
 
 import kotlin.test.*
-import java.nio.file.Files
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+
+private class MemoryStorage : ProgressStorage {
+    private var text: String? = null
+    override fun read(): String? = text
+    override fun write(text: String) { this.text = text }
+}
 
 class ProgressTest {
     private val m = Misconception.GD_UPDATE_DIRECTION
@@ -26,19 +34,18 @@ class ProgressTest {
         assertEquals(original.transitions.size, restored.transitions.size)
     }
 
-    @Test fun savedFileCanBeLoadedBack() {
-        val dir = Files.createTempDirectory("cf-progress")
-        val path = dir.resolve("nested/progress.json")
+    @Test fun savedStateRoundTripsThroughStorage() {
+        val storage = MemoryStorage()
         val original = studiedDiagnostics()
-        ProgressStore.save(original, path)
-        assertTrue(Files.exists(path))
-        val restored = ProgressStore.loadInto(path) { 7L }
+        ProgressStore.save(original, storage)
+        val restored = assertNotNull(ProgressStore.loadInto(storage) { 7L })
         assertEquals(original.status(m), restored.status(m))
         assertEquals(original.report(m).evidence.map { it.questionId },
             restored.report(m).evidence.map { it.questionId })
-        Files.deleteIfExists(path)
-        Files.deleteIfExists(path.parent)
-        Files.deleteIfExists(dir)
+    }
+
+    @Test fun missingStorageLoadsAsNull() {
+        assertNull(ProgressStore.loadInto(MemoryStorage()))
     }
 
     @Test fun unsupportedVersionIsRejected() {
@@ -174,49 +181,120 @@ class AiTutorTest {
     private fun reply(content: String) =
         """{"choices":[{"message":{"content":${JsonEscape.quote(content)}}}]}"""
 
-    @Test fun acceptsReplyThatCitesSource() {
-        val t = OpenAiCompatibleTutor(TutorConfig("http://x", "k", "m"),
-            HttpTransport { _, _, _ -> HttpResult(200, reply("Use the negative gradient. SOURCE: ${source.id}")) })
-        val out = assertNotNull(t.explain("evidence", source))
-        assertEquals(source.id, out.second)
-        assertTrue(out.first.startsWith("Use the negative gradient"))
+    private fun tutor(
+        transport: TutorTransport,
+        config: ProxyConfig = ProxyConfig("https://proxy.example/v1/chat", "gpt-test"),
+    ) = GroundedTutor(transport, config)
+
+    @Test fun acceptsReplyThatCitesSource() = runBlocking {
+        val t = tutor(TutorTransport { _, _, _, _ -> HttpResult(200, reply("Use the negative gradient. SOURCE: ${source.id}")) })
+        val out = assertIs<TutorReply.Grounded>(t.explain("evidence", source))
+        assertEquals(source.id, out.sourceId)
+        assertTrue(out.text.startsWith("Use the negative gradient"))
     }
 
-    @Test fun rejectsReplyWithWrongCitation() {
-        val t = OpenAiCompatibleTutor(TutorConfig("http://x", "k", "m"),
-            HttpTransport { _, _, _ -> HttpResult(200, reply("Made up. SOURCE: GML-OTHER")) })
-        assertNull(t.explain("evidence", source))
+    @Test fun rejectsReplyWithWrongCitation() = runBlocking {
+        val t = tutor(TutorTransport { _, _, _, _ -> HttpResult(200, reply("Made up. SOURCE: GML-OTHER")) })
+        assertIs<TutorReply.Abstain>(t.explain("evidence", source))
+        Unit
     }
 
-    @Test fun rejectsErrorAndMalformedResponses() {
-        val error = OpenAiCompatibleTutor(TutorConfig("http://x", "k", "m"),
-            HttpTransport { _, _, _ -> HttpResult(500, "boom") })
-        assertNull(error.explain("e", source))
-        val malformed = OpenAiCompatibleTutor(TutorConfig("http://x", "k", "m"),
-            HttpTransport { _, _, _ -> HttpResult(200, "not json") })
-        assertNull(malformed.explain("e", source))
+    @Test fun rejectsErrorAndMalformedResponses() = runBlocking {
+        val error = tutor(TutorTransport { _, _, _, _ -> HttpResult(500, "boom") })
+        assertIs<TutorReply.Abstain>(error.explain("e", source))
+        val malformed = tutor(TutorTransport { _, _, _, _ -> HttpResult(200, "not json") })
+        assertIs<TutorReply.Abstain>(malformed.explain("e", source))
+        Unit
     }
 
-    @Test fun sendsModelAndSourceInRequest() {
+    @Test fun sendsModelAndSourceInRequestWithoutProviderKey() = runBlocking {
         var seenUrl = ""
         var seenHeaders: Map<String, String> = emptyMap()
         var seenBody = ""
-        val t = OpenAiCompatibleTutor(TutorConfig("https://api.example/v1/chat", "secret", "gpt-test"),
-            HttpTransport { url, headers, body -> seenUrl = url; seenHeaders = headers; seenBody = body
-                HttpResult(200, reply("ok SOURCE: ${source.id}")) })
+        val t = tutor(TutorTransport { url, headers, body, _ ->
+            seenUrl = url
+            seenHeaders = headers
+            seenBody = body
+            HttpResult(200, reply("ok SOURCE: ${source.id}"))
+        })
         t.explain("evidence", source)
-        assertEquals("https://api.example/v1/chat", seenUrl)
-        assertEquals("Bearer secret", seenHeaders["Authorization"])
+        assertEquals("https://proxy.example/v1/chat", seenUrl)
+        assertNull(seenHeaders["Authorization"])
         assertTrue(seenBody.contains("gpt-test"))
         assertTrue(seenBody.contains(source.id))
     }
 
-    @Test fun configRequiresEndpointAndKey() {
-        assertNull(TutorConfig.fromEnv(emptyMap()))
-        assertNull(TutorConfig.fromEnv(mapOf(TutorConfig.ENV_ENDPOINT to "http://e")))
-        val c = assertNotNull(TutorConfig.fromEnv(mapOf(
-            TutorConfig.ENV_ENDPOINT to "http://e", TutorConfig.ENV_API_KEY to "k")))
-        assertEquals("gpt-4o-mini", c.model)
+    @Test fun sendsOnlyTheOptionalAppToken() = runBlocking {
+        var seenHeaders: Map<String, String> = emptyMap()
+        val t = tutor(
+            TutorTransport { _, headers, _, _ ->
+                seenHeaders = headers
+                HttpResult(200, reply("ok SOURCE: ${source.id}"))
+            },
+            ProxyConfig("https://proxy.example/v1/chat", "gpt-test", appToken = "app-token"),
+        )
+        t.explain("evidence", source)
+        assertEquals("Bearer app-token", seenHeaders["Authorization"])
+    }
+
+    @Test fun proxyConfigRequiresSecureEndpoint() {
+        assertNull(ProxyConfig.fromEnv(emptyMap()))
+        assertNull(ProxyConfig.fromEnv(mapOf(ProxyConfig.ENV_ENDPOINT to "http://evil.example/v1")))
+        assertNull(ProxyConfig.fromEnv(mapOf(ProxyConfig.ENV_ENDPOINT to "ftp://proxy.example")))
+        val https = assertNotNull(ProxyConfig.fromEnv(mapOf(ProxyConfig.ENV_ENDPOINT to "https://proxy.example/v1")))
+        assertEquals("gpt-4o-mini", https.model)
+        assertNotNull(ProxyConfig.fromEnv(mapOf(ProxyConfig.ENV_ENDPOINT to "http://127.0.0.1:8080/v1")))
+        assertNotNull(ProxyConfig.fromEnv(mapOf(ProxyConfig.ENV_ENDPOINT to "http://localhost:8080/v1")))
+    }
+
+    @Test fun providerKeyIsNeverReadFromClientConfig() {
+        val config = assertNotNull(ProxyConfig.fromEnv(mapOf(
+            ProxyConfig.ENV_ENDPOINT to "https://proxy.example/v1",
+            "CONCEPTFORGE_TUTOR_API_KEY" to "sentinel-not-a-real-key",
+        )))
+        assertNull(config.appToken)
+    }
+
+    @Test fun timeoutFallsBackToTheOfflineNote() = runBlocking {
+        val report = reportWithGap()
+        val slow = GroundedTutor(
+            TutorTransport { _, _, _, _ ->
+                Thread.sleep(300)
+                HttpResult(200, reply("late SOURCE: ${source.id}"))
+            },
+            ProxyConfig("https://proxy.example/v1/chat"),
+            timeoutMillis = 50,
+        )
+        assertEquals(tutorFor(report), tutorForAsync(report, slow))
+    }
+
+    @Test fun offlinePathNeedsNoModel() = runBlocking {
+        val report = reportWithGap()
+        assertEquals(tutorFor(report), tutorForAsync(report, null))
+    }
+
+    @Test fun cancellationPropagates() = runBlocking {
+        val report = reportWithGap()
+        val slow = object : AsyncTutor {
+            override suspend fun explain(prompt: String, source: Source): TutorReply {
+                delay(10_000)
+                return TutorReply.Abstain("never")
+            }
+        }
+        val job = launch { tutorForAsync(report, slow) }
+        delay(20)
+        job.cancel()
+        job.join()
+        assertTrue(job.isCancelled)
+    }
+
+    private fun reportWithGap(): Report {
+        val d = Diagnostics { 0L }
+        val m = Misconception.GD_UPDATE_DIRECTION
+        QUESTIONS.filter { it.target == m && it.round == 1 }.forEach { q ->
+            d.answer(q.id, q.options.first { !it.correct }.id)
+        }
+        return d.report(m)
     }
 }
 

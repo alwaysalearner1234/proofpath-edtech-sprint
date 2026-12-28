@@ -46,12 +46,12 @@ suite and coverage, which are the substantive correctness claims, were reproduce
 ConceptForge is Kotlin, not Python, so it does not copy ProofPath code. It reuses the *ideas* that the
 audit confirmed:
 
-- **Source-ID validation.** `OpenAiCompatibleTutor` keeps a model reply only if it ends with
-  `SOURCE: <id>` for the supplied source (`core/TutorHttp.kt`; `AiTutorTest`).
+- **Source-ID validation.** `GroundedTutor` keeps a model reply only if it ends with
+  `SOURCE: <id>` for the supplied source (`core/ProxyTutor.kt`; `AiTutorTest`).
 - **Abstention.** `Tutor.explain` and `tutorFor` return `TutorReply.Abstain` when no source matches
   (`core/Tutor.kt`; `CoreTest.tutor`).
-- **No-key fallback.** The AI adapter is optional; without `CONCEPTFORGE_TUTOR_*` the app uses curated
-  notes (`TutorConfig.fromEnv`, `desktop/Main.kt`).
+- **No-key fallback.** The AI adapter is optional; without `CONCEPTFORGE_TUTOR_PROXY_URL` the app uses
+  curated notes (`ProxyConfig.fromEnv`, `desktop/Main.kt`).
 - **Evidence states and transitions.** `Diagnostics` records evidence and status transitions
   (`core/Diagnostic.kt`; `CoreTest.twoQuestionsNeededAndTraced`).
 

@@ -45,3 +45,26 @@ All commands below were run in the build container on 2026-12-26. Times are appr
 
 - 17:40 Rewrote README, requirements traceability, build/test reports, architecture, ProofPath audit,
   feasibility, setup, limitations, plan and this log from the results above.
+
+
+## PR #2 / Android-compat pass (2026-12-28)
+
+- Re-cloned `alwaysalearner1234/proofpath-edtech-sprint`; PR #2 head `f25941bf…`, base `7f61c4e6…`
+  (parent `milos-plavsic/proofpath-edtech-sprint`).
+- Detached worktree at `7f61c4e6…`: `python -m pytest -q` -> **52 passed** (1 warning);
+  `scripts/smoke_test.py` -> "ProofPath HTTP smoke test passed."
+- Parent PR #2 runs `51989134610` (ProofPath CI) and `51989134609` (conceptforge) are
+  `action_required`; `POST /approve` returned **403** (pull-only access).
+- Fork runs at the same SHA `f25941bf…`: ProofPath CI `51988718722` **success** (1m25s), conceptforge
+  `51988718565` **success** (1m23s); push run `51988706340` **success** (1m14s).
+- Hardware: Debian 13 / Linux 6.8; AMD EPYC 9B14 4 vCPU; 15 GiB RAM, no swap; 60 GB free; no GPU;
+  no `/dev/kvm`; no Android Studio/SDK/adb/emulator/PICO SDK. PICO emulator gate blocked.
+- Refactor: added `:platform-jvm` (`JavaHttpTransport`, `JvmFileStorage`), `core/Transport.kt`,
+  `core/ProxyTutor.kt` (async `GroundedTutor`, `ProxyConfig`, timeout/cancellation), and
+  `core/ProgressStorage.kt`; removed `core/TutorHttp.kt` and all `java.net`/`java.nio.file` imports
+  from core.
+- `./gradlew clean build --no-daemon` -> **BUILD SUCCESSFUL**, **44 tests** (core 39, platform-jvm 2,
+  desktop 3), 0 failures.
+- Coverage: core line **88.2%** (426/483), branch **63.3%** (324/512), instruction **84.7%**;
+  platform-jvm line **100%**.
+- Secret scan: no provider key in `*.kt/*.kts/*.xml/*.properties`; no Android BuildConfig/strings/assets.

@@ -38,17 +38,22 @@ Option A — publish to Maven local:
 ./gradlew :core:publishToMavenLocal   # add the maven-publish plugin first
 ```
 
-Option B — copy sources. `core/src/main/kotlin` has no desktop-only imports except `Progress.kt`
-(`java.nio.file`). On Android, replace the file I/O with `Context`:
+Option B — copy sources. `core/src/main/kotlin` has no `java.net` or `java.nio.file` imports. Supply
+two Android adapters:
 
 ```kotlin
-val file = File(context.filesDir, "progress.json")
-file.writeText(ProgressStore.encode(diagnostics.snapshot()))
-val restored = Diagnostics.restore(ProgressStore.decode(file.readText()))
+class AndroidFileStorage(private val context: Context) : ProgressStorage {
+    private val file = File(context.filesDir, "progress.json")
+    override fun read(): String? = file.takeIf { it.exists() }?.readText()
+    override fun write(text: String) { file.writeText(text) }
+}
+
+// OkHttp-backed TutorTransport, then:
+val tutor = GroundedTutor(okHttpTransport, ProxyConfig.fromEnv()!!)
 ```
 
-Everything else (`Diagnostic`, `GradientDescent`, `Tutor`, `TutorHttp`, `Visualization`,
-`Interaction`) is plain Kotlin/JVM and works on Android.
+Everything in (`Diagnostic`, `GradientDescent`, `Tutor`, `ProxyTutor`, `ProgressStorage`,
+`Visualization`, `Interaction`) is plain Kotlin and works on Android.
 
 ## 5. Build the quiz screen
 
@@ -61,9 +66,9 @@ Everything else (`Diagnostic`, `GradientDescent`, `Tutor`, `TutorHttp`, `Visuali
 
 ## 6. Persist and configure
 
-- Save/load with `ProgressStore` against `context.filesDir`.
-- Enable the AI tutor only if `CONCEPTFORGE_TUTOR_ENDPOINT` and `CONCEPTFORGE_TUTOR_API_KEY` are
-  injected; otherwise the offline notes are used.
+- Save/load with `ProgressStore` + `AndroidFileStorage(context)`.
+- Enable the AI tutor only if `CONCEPTFORGE_TUTOR_PROXY_URL` is injected; the proxy holds the provider
+  key. Otherwise the offline notes are used.
 
 ## 7. Verify
 

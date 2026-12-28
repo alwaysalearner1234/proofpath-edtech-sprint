@@ -1,11 +1,12 @@
 # Architecture
 
-Two shipped modules plus one planned:
+Three shipped modules plus one planned:
 
 ```
-core/     pure Kotlin learning engine (no UI). Tested on the JVM.
-desktop/  Swing reference client (charts, controller-style keys, save/load).
-pico-app/ PICO OS 6 spatial front-end (plan only; needs the SDK).
+core/         pure Kotlin learning engine (no UI). No java.net or java.nio.file imports.
+platform-jvm/ JVM adapters: JavaHttpTransport and JvmFileStorage (desktop/tests).
+desktop/      Swing reference client (charts, controller-style keys, save/load).
+pico-app/     PICO OS 6 spatial front-end (plan only; needs the SDK).
 ```
 
 The rule is: **all logic lives in `core`; clients only render `QuizView` and translate input.**
@@ -16,11 +17,13 @@ The rule is: **all logic lives in `core`; clients only render `QuizView` and tra
 |---|---|
 | `Diagnostic.kt` | Misconception enum, 20 questions (2 diagnostic + 2 reassessment per category), evidence rules R0–R8, statuses, transition log, `snapshot()` / `restore()` |
 | `GradientDescent.kt` | 1-D gradient descent with outcome classification; MSE, gradient, and `train` for y = w·x + b |
-| `Tutor.kt` | Curated sources, `TutorReply` (Grounded/Abstain), `tutorFor` that ties a note to the learner's wrong answers |
-| `TutorHttp.kt` | `OpenAiCompatibleTutor` + `HttpTransport`, source-ID validation, `TutorConfig.fromEnv` |
-| `Progress.kt` | Versioned, serializable `ProgressState` and `ProgressStore` (JSON) |
+| `Tutor.kt` | Curated sources, `TutorReply` (Grounded/Abstain), offline `tutorFor`, async `tutorForAsync` |
+| `Transport.kt` | `TutorTransport` interface + `HttpResult`; no socket code in core |
+| `ProxyTutor.kt` | `ProxyConfig`, `AsyncTutor`, `GroundedTutor`: proxy call, source-ID validation, timeout/cancellation, offline fallback |
+| `ProgressStorage.kt` | `ProgressStorage` interface (JVM/Android adapters) |
+| `Progress.kt` | Versioned, serializable `ProgressState` and `ProgressStore` (JSON, storage-agnostic) |
 | `Visualization.kt` | Chart data: scatter, regression line, loss curve, descent path, bounds, pixel mapping |
-| `Interaction.kt` | `InputAction`, `Phase`, `QuizView`, `QuizController` state machine |
+| `Interaction.kt` | `InputAction`, `Phase`, `QuizView`, `QuizController` state machine, async tutor refresh |
 | `Demo.kt` | Console demo |
 
 ### Data flow
@@ -45,18 +48,23 @@ psychometrics.
 
 ### Grounding and the AI tutor
 
-`tutorFor(report, model)` builds an offline note from the learner's specific wrong options plus the
-curated source. If a model is supplied, its reply is used **only** when it cites the same source ID;
-otherwise the offline note is kept. `OpenAiCompatibleTutor` calls an OpenAI-compatible
-`/chat/completions` endpoint and enforces the same citation rule before returning. Without
-`CONCEPTFORGE_TUTOR_*` environment variables the app is fully offline.
+`tutorFor(report)` builds a deterministic offline note from the learner's specific wrong options plus
+the curated source. `tutorForAsync(report, tutor)` optionally asks an `AsyncTutor` (a `suspend`
+interface): the reply is used **only** when it cites the same source ID, otherwise the offline note is
+kept. `GroundedTutor` calls a configurable backend proxy that speaks the OpenAI `/chat/completions`
+shape; the proxy holds the provider key, so the client never embeds one. It enforces the citation
+rule, wraps the call in `withTimeout`, propagates cancellation, and returns `Abstain` on timeout/error
+so the caller keeps the offline note. Without `CONCEPTFORGE_TUTOR_PROXY_URL` the app is fully offline.
+See [ANDROID_COMPATIBILITY.md](ANDROID_COMPATIBILITY.md) for the proxy contract.
 
 ### Persistence
 
 `ProgressState` (version 1) stores answers (question, misconception, option), the studied set, and the
 transition log. Enums are stored by name. `Diagnostics.restore` re-derives correctness from the
-question bank and rejects unknown questions/options and unsupported versions. `ProgressStore` reads and
-writes JSON; the desktop app writes `~/.conceptforge/progress.json`.
+question bank and rejects unknown questions/options and unsupported versions. `ProgressStore`
+serializes to JSON and delegates I/O to a `ProgressStorage`; core has no filesystem dependency. The
+JVM adapter (`JvmFileStorage`) writes `~/.conceptforge/progress.json` for desktop/tests; Android
+implements the same interface with `context.filesDir`.
 
 ### Visualization
 
@@ -75,6 +83,12 @@ path. `Snapshot.kt` captures a screenshot on a virtual display (documentation on
 
 On `(t-3)^2` the error is multiplied by `(1 - 2·rate)` each step, so `rate = 1` oscillates and
 `rate > 1` diverges. This is why the learning-rate misconception is diagnosable and demonstrable.
+
+## Android compatibility
+
+The core is Android-safe: no `java.net`/`java.nio.file` imports, a `suspend` tutor interface with
+timeout and cancellation, and a storage interface instead of file I/O. The JVM implementations live in
+`platform-jvm`. See [ANDROID_COMPATIBILITY.md](ANDROID_COMPATIBILITY.md).
 
 ## PICO mapping
 

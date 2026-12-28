@@ -86,14 +86,13 @@ class CoreTest {
         assertFailsWith<IllegalArgumentException> { train(listOf(Double.NaN), listOf(1.0), 0.1) }
         assertEquals(7.0, predict(3.0, 2.0, 1.0))
     }
-    @Test fun modelReplyMustCiteSuppliedSource() {
+    @Test fun offlineTutorTiesEvidenceToItsSource() {
         val d = Diagnostics()
         d.answer("Q-DIR-1", "b")
         val report = d.report(dir)
-        val bad = assertIs<TutorReply.Grounded>(tutorFor(report) { _, _ -> "made up" to "FAKE" })
-        assertFalse(bad.text.startsWith("AI-generated"))
-        val good = assertIs<TutorReply.Grounded>(tutorFor(report) { _, s -> "stub" to s.id })
-        assertEquals("AI-generated: stub", good.text)
+        val grounded = assertIs<TutorReply.Grounded>(tutorFor(report))
+        assertEquals("GML-DIRECTION", grounded.sourceId)
+        assertTrue(grounded.text.isNotBlank())
         assertIs<TutorReply.Abstain>(tutorFor(d.report(rate)))
     }
 }

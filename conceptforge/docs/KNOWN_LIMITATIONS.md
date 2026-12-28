@@ -6,10 +6,12 @@ Honest boundaries as of 2026-12-26.
 
 - **PICO spatial app.** Blocked on the PICO Spatial SDK, PICO Emulator or OS 6 headset, and Android
   Studio. The plan and integration contract are in `pico-app/README.md`.
-- **Live AI tutor.** The adapter and its source-citation check are tested against a fake HTTP
-  transport, but no real model endpoint was called (no API key in this environment).
-- **GitHub-hosted CI.** The workflow runs `./gradlew build` and is correct, but it was not executed by
-  GitHub from here; the same command was run locally.
+- **Live AI tutor.** The async proxy client and its source-citation, timeout, cancellation and
+  fallback paths are tested against a fake transport. No backend proxy was deployed and no real model
+  endpoint was called. The client embeds no provider key.
+- **GitHub-hosted CI.** On the fork, both workflows passed at `f25941b`. On the parent PR #2 the runs
+  are `action_required` (fork-PR approval); this account has only read access there, so approval
+  returned 403. A maintainer must approve them.
 
 ## Prototype choices, not validated measurement
 
@@ -30,10 +32,10 @@ Honest boundaries as of 2026-12-26.
 
 ## Engineering
 
-- Line coverage on `core` is 87.1% (branch 64.5%). The uncovered paths are mostly error branches and
-  the interactive console demo.
-- Persistence on Android needs a small adapter (`ProgressStore` uses `java.nio.file` on the JVM). The
-  JSON schema is versioned so this is a drop-in change.
+- Line coverage on `core` is 88.2% (branch 63.3%); `platform-jvm` line coverage is 100%. The uncovered
+  paths are mostly error branches and the interactive console demo.
+- The core no longer does file I/O: a `ProgressStorage` adapter is required per platform. The JVM
+  adapter is included; the Android adapter is a few lines against `context.filesDir`.
 - No accessibility, localization, or telemetry.
 - The `desktop` module has no UI tests beyond offscreen chart rendering; it is a reference client, not
   the graded deliverable.

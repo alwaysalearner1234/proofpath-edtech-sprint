@@ -10,7 +10,7 @@ The right-hand column is the state after this pass.
 | No confidence or remediation | Fixed: `Report.confidence`, `REMEDIATION`, `feedback()` |
 | MSE accepted NaN | Fixed: `check()` rejects non-finite values (`CoreTest.rejectsBadNumbers`) |
 | No regression training | Fixed: `train()` (`CoreTest.regressionTraining`) |
-| Tutor not tied to the learner's answers | Fixed: `tutorFor()` uses the wrong options' `why` (`CoreTest.modelReplyMustCiteSuppliedSource`) |
+| Tutor not tied to the learner's answers | Fixed: `tutorFor()` uses the wrong options' `why` (`CoreTest.offlineTutorTiesEvidenceToItsSource`) |
 | No PICO app | **Still open — blocked on SDK/device.** Plan in `pico-app/README.md` |
 | No Gradle wrapper | Fixed: wrapper committed; `./gradlew build` green |
 
@@ -22,7 +22,7 @@ The right-hand column is the state after this pass.
 | No progress persistence | `Progress.kt` + `ProgressTest` |
 | No visualization code | `Visualization.kt` + `VisualizationTest` + Swing renderer + `RenderTest` + screenshot |
 | No controller/input model | `Interaction.kt` + `InteractionTest` |
-| AI hook had no adapter | `TutorHttp.kt` + `AiTutorTest` |
+| AI hook had no adapter | `ProxyTutor.kt` + `AiTutorTest` |
 | ProofPath audit incomplete | Completed from a real clone and test run |
 | PICO feasibility incomplete | Expanded from official sources |
 
